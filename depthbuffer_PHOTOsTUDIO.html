@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Depth Buffer Studio - 修复增强版</title>
+    <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Cormorant+Garamond:wght@700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --photo-size: 300px;
+            --ui-font: 'Special Elite', serif;
+            --logo-font: 'Cormorant Garamond', serif;
+            --stranger-red: #ff0000;
+        }
+
+        body { background-color: #050505; color: #eee; font-family: var(--ui-font); display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        
+        #booth-container { display: flex; gap: 30px; padding: 25px; background: #111; border: 1px solid #333; box-shadow: 0 0 40px rgba(255,0,0,0.2); border-radius: 8px; }
+
+        /* 视频预览区 */
+        #video-container { position: relative; width: var(--photo-size); height: var(--photo-size); border: 2px solid #444; overflow: hidden; }
+        #video { width: 100%; height: 100%; object-fit: cover; transition: filter 0.3s; }
+
+        /* 滤镜类定义 - 确保预览和导出一致 */
+        .f-none { filter: brightness(0.85) contrast(1.1); }
+        .f-grayscale { filter: grayscale(1) brightness(0.9) contrast(1.2); }
+        .f-vintage { filter: sepia(0.6) contrast(1.1) brightness(0.8) saturate(0.8); }
+        .f-red-noir { filter: grayscale(1) contrast(1.8) brightness(0.7) sepia(0.4) saturate(8) hue-rotate(-50deg); }
+
+        #countdown { position: absolute; inset: 0; display: none; justify-content: center; align-items: center; font-size: 6em; color: var(--stranger-red); font-family: var(--logo-font); background: rgba(0,0,0,0.5); z-index: 10; }
+
+        /* 照片底片区 */
+        #photo-strip {
+            width: calc(var(--photo-size) + 40px);
+            background: #000;
+            padding: 20px 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            position: relative;
+            border: 1px solid #222;
+        }
+
+        .photo-frame { width: var(--photo-size); height: var(--photo-size); background: #151515; overflow: hidden; border: 1px solid #222; display: flex; }
+        .photo-frame img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* 纹理 Canvas 覆盖在底片上 */
+        #texture-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+
+        .strip-footer { font-family: var(--logo-font); color: var(--stranger-red); text-transform: uppercase; font-size: 1.2em; text-align: center; margin-top: 10px; text-shadow: 0 0 8px red; }
+
+        /* 控制面板 */
+        #controls { width: 320px; display: flex; flex-direction: column; gap: 15px; }
+        .control-group { border: 1px solid #333; padding: 12px; background: #1a1a1a; border-radius: 4px; }
+        .group-title { font-size: 0.75em; color: #888; margin-bottom: 10px; text-transform: uppercase; border-bottom: 1px solid #333; padding-bottom: 4px; }
+        
+        button { font-family: var(--ui-font); background: #262626; color: #fff; border: 1px solid #444; padding: 10px; cursor: pointer; transition: 0.2s; }
+        button:hover:not(:disabled) { background: #333; border-color: var(--stranger-red); }
+        button.active { background: var(--stranger-red); color: #000; border-color: #fff; }
+        
+        #startButton { background: #b00; font-weight: bold; font-size: 1.1em; }
+        #saveButton { background: #222; border: 1px dashed var(--stranger-red); color: var(--stranger-red); }
+        #saveButton:hover:not(:disabled) { background: var(--stranger-red); color: #000; }
+        
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    </style>
+</head>
+<body>
+
+    <h1 style="font-family: var(--logo-font); color: var(--stranger-red); font-size: 2.5em; margin: 10px 0 0 0;">DEPTH BUFFER</h1>
+    <p style="margin-bottom: 25px; letter-spacing: 2px;">PHOTOGRAPHIC LABORATORY / 摄影实验室</p>
+
+    <div id="booth-container">
+        <div id="preview-area">
+            <div id="video-container">
+                <video id="video" autoplay playsinline class="f-none"></video>
+                <div id="countdown"></div>
+            </div>
+            
+            <div id="controls">
+                <button id="startButton">INITIATE CAPTURE / 开始拍摄</button>
+
+                <div class="control-group">
+                    <div class="group-title">Film Emulsion / 胶片滤镜</div>
+                    <div class="grid-2">
+                        <button class="style-btn active" data-filter="f-none">ORIGINAL</button>
+                        <button class="style-btn" data-filter="f-grayscale">B&W</button>
+                        <button class="style-btn" data-filter="f-vintage">VINTAGE</button>
+                        <button class="style-btn" data-filter="f-red-noir">NOIR</button>
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <div class="group-title">Organic Texture / 有机纹理</div>
+                    <div class="grid-2">
+                        <button class="tex-btn active" data-tex="none">NONE</button>
+                        <button class="tex-btn" data-tex="vines">VINES</button>
+                        <button class="tex-btn" data-tex="noise">NOISE</button>
+                        <button class="tex-btn" data-tex="glitch">GLITCH</button>
+                    </div>
+                </div>
+
+                <button id="saveButton" disabled>EXPORT ANALOG STRIP / 导出底片</button>
+            </div>
+        </div>
+
+        <div id="photo-strip">
+            <canvas id="texture-canvas"></canvas>
+            <div class="photo-frame"></div>
+            <div class="photo-frame"></div>
+            <div class="photo-frame"></div>
+            <div class="photo-frame"></div>
+            <div class="strip-footer">Depth Buffer Studio</div>
+        </div>
+    </div>
+
+    <canvas id="hiddenCanvas" style="display:none;"></canvas>
+
+    <script>
+        const video = document.getElementById('video');
+        const countdownElement = document.getElementById('countdown');
+        const startButton = document.getElementById('startButton');
+        const saveButton = document.getElementById('saveButton');
+        const photoStrip = document.getElementById('photo-strip');
+        const texCanvas = document.getElementById('texture-canvas');
+        const tctx = texCanvas.getContext('2d');
+        const hiddenCanvas = document.getElementById('hiddenCanvas');
+        const ctx = hiddenCanvas.getContext('2d');
+
+        let capturedData = []; // 存储带滤镜的数据URL
+        let currentFilterClass = "f-none";
+        let currentTexture = "none";
+        const PHOTO_SIZE = 600; // 高清拍摄尺寸
+
+        // 1. 初始化摄像头
+        async function init() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    // 计算正方形裁剪区域
+                    const min = Math.min(video.videoWidth, video.videoHeight);
+                    video.dataset.cX = (video.videoWidth - min) / 2;
+                    video.dataset.cY = (video.videoHeight - min) / 2;
+                    video.dataset.cSize = min;
+                    
+                    hiddenCanvas.width = PHOTO_SIZE;
+                    hiddenCanvas.height = PHOTO_SIZE;
+                    resizeTexCanvas();
+                };
+            } catch (e) { alert("Please allow camera access."); }
+        }
+
+        // 2. 纹理生成算法
+        function resizeTexCanvas() {
+            texCanvas.width = photoStrip.clientWidth;
+            texCanvas.height = photoStrip.clientHeight;
+            drawTexture();
+        }
+
+        function drawTexture() {
+            tctx.clearRect(0, 0, texCanvas.width, texCanvas.height);
+            if (currentTexture === 'none') return;
+
+            tctx.lineWidth = 1.5;
+            if (currentTexture === 'vines') {
+                tctx.strokeStyle = 'rgba(40, 10, 10, 0.9)';
+                for(let i=0; i<12; i++) {
+                    tctx.beginPath();
+                    let x = Math.random() * texCanvas.width;
+                    let y = 0;
+                    tctx.moveTo(x, y);
+                    for(let j=0; j<15; j++) {
+                        x += (Math.random() - 0.5) * 60;
+                        y += (Math.random()) * 80;
+                        tctx.lineTo(x, y);
+                    }
+                    tctx.stroke();
+                }
+            } else if (currentTexture === 'noise') {
+                for(let i=0; i<1000; i++) {
+                    tctx.fillStyle = `rgba(255, 0, 0, ${Math.random()*0.15})`;
+                    tctx.fillRect(Math.random()*texCanvas.width, Math.random()*texCanvas.height, 1, 1);
+                }
+            } else if (currentTexture === 'glitch') {
+                tctx.fillStyle = 'rgba(255, 0, 0, 0.05)';
+                for(let i=0; i<20; i++) tctx.fillRect(0, Math.random()*texCanvas.height, texCanvas.width, 2);
+            }
+        }
+
+        // 3. 拍照核心逻辑
+        async function takePhotos() {
+            startButton.disabled = true;
+            saveButton.disabled = true;
+            capturedData = [];
+            const frames = photoStrip.querySelectorAll('.photo-frame');
+            frames.forEach(f => f.innerHTML = "");
+
+            for (let i = 0; i < 4; i++) {
+                // 倒计时
+                countdownElement.style.display = 'flex';
+                for (let c = 3; c > 0; c--) {
+                    countdownElement.textContent = c;
+                    await new Promise(r => setTimeout(r, 800));
+                }
+                countdownElement.textContent = "●";
+
+                // 瞬间闪光（防过曝调整）
+                video.style.filter = "brightness(1.3) contrast(1.1)";
+                
+                // 获取滤镜参数并应用到 Canvas 
+                const computedStyle = window.getComputedStyle(video);
+                ctx.filter = computedStyle.filter; 
+                
+                const cX = parseFloat(video.dataset.cX);
+                const cY = parseFloat(video.dataset.cY);
+                const cS = parseFloat(video.dataset.cSize);
+
+                // 拍照并裁剪为正方形
+                ctx.drawImage(video, cX, cY, cS, cS, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+                
+                const url = hiddenCanvas.toDataURL('image/jpeg', 0.9);
+                capturedData.push(url);
+                
+                // 预览图显示（保持和 video 一致的 class）
+                frames[i].innerHTML = `<img src="${url}" class="${currentFilterClass}">`;
+
+                await new Promise(r => setTimeout(r, 200));
+                video.className = currentFilterClass; // 恢复滤镜
+                countdownElement.style.display = 'none';
+                await new Promise(r => setTimeout(r, 600));
+            }
+            saveButton.disabled = false;
+            startButton.disabled = false;
+        }
+
+        // 4. 合成导出逻辑
+        async function exportStrip() {
+            const exportCanvas = document.createElement('canvas');
+            // 导出尺寸按比例放大以保证清晰
+            const scale = 2;
+            exportCanvas.width = texCanvas.width * scale;
+            exportCanvas.height = texCanvas.height * scale;
+            const ectx = exportCanvas.getContext('2d');
+            ectx.scale(scale, scale);
+
+            // 1. 画背景
+            ectx.fillStyle = "black";
+            ectx.fillRect(0, 0, texCanvas.width, texCanvas.height);
+
+            // 2. 画照片（带滤镜）
+            const frames = photoStrip.querySelectorAll('.photo-frame');
+            for(let i=0; i<capturedData.length; i++) {
+                const img = await new Promise(res => {
+                    const o = new Image();
+                    o.onload = () => res(o);
+                    o.src = capturedData[i];
+                });
+                const rect = frames[i].getBoundingClientRect();
+                const parentRect = photoStrip.getBoundingClientRect();
+                const x = rect.left - parentRect.left;
+                const y = rect.top - parentRect.top;
+
+                // 关键点：在导出 Canvas 上再次设置滤镜
+                ectx.filter = window.getComputedStyle(frames[i].querySelector('img')).filter;
+                ectx.drawImage(img, x, y, rect.width, rect.height);
+            }
+
+            // 3. 画纹理
+            ectx.filter = "none";
+            ectx.drawImage(texCanvas, 0, 0);
+
+            // 4. 画签名
+            ectx.fillStyle = "#ff0000";
+            ectx.shadowBlur = 10;
+            ectx.shadowColor = "red";
+            ectx.font = "24px 'Cormorant Garamond'";
+            ectx.textAlign = "center";
+            ectx.fillText("Depth Buffer Studio", texCanvas.width / 2, texCanvas.height - 25);
+
+            const link = document.createElement('a');
+            link.href = exportCanvas.toDataURL('image/png');
+            link.download = `DepthBuffer_Analog_${Date.now()}.png`;
+            link.click();
+        }
+
+        // 绑定按钮
+        document.querySelectorAll('.style-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentFilterClass = btn.dataset.filter;
+                video.className = currentFilterClass;
+            });
+        });
+
+        document.querySelectorAll('.tex-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tex-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentTexture = btn.dataset.tex;
+                drawTexture();
+            });
+        });
+
+        startButton.addEventListener('click', takePhotos);
+        saveButton.addEventListener('click', exportStrip);
+        window.addEventListener('resize', resizeTexCanvas);
+        
+        init();
+    </script>
+</body>
+</html>
